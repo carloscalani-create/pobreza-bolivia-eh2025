@@ -1,0 +1,103 @@
+---
+title: "Segmentación de hogares bolivianos según condiciones de vida, EH 2025"
+author: "Carlos Roman Calani Gutierrez - Minería de Datos 1"
+date: "2026"
+output:
+  pdf_document:
+    number_sections: true
+geometry: margin=2.2cm
+fontsize: 11pt
+bibliography: referencias.bib
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = FALSE, message = FALSE, warning = FALSE)
+source("01_modelo.R", encoding = "UTF-8")
+library(ggplot2)
+r <- function(x, d = 1) format(round(x, d), nsmall = d, decimal.mark = ",")
+e <- eleccion
+```
+
+# Introducción y objetivo
+
+La pobreza suele medirse por ingreso, pero las condiciones de vida también dependen de la vivienda, los servicios básicos y la educación. El objetivo es **identificar grupos de hogares bolivianos con condiciones de vida similares** mediante *k*-means y verificar si esos grupos difieren en pobreza por ingreso, variable que no se usa para formarlos.
+
+# Descripción del dataset
+
+Se usa la Encuesta de Hogares 2025 del Instituto Nacional de Estadística [@ine2025]: tablas de vivienda (`eh25v`) y personas (`eh25p`), unidas por `folio`. La unidad de análisis es el hogar (`r n_inicial` hogares; `r nrow(base)` con datos completos).
+
+| Variable | Origen | Construcción |
+|:--|:--|:----|
+| pared, revoque | s06a_03, s06a_04 | 1 = ladrillo u hormigón; 1 = con revoque |
+| agua | s06a_07 | 1 = cañería de red dentro de la vivienda |
+| alcantarillado | s06a_10 | 1 = desagüe a la red |
+| basura | s06a_13 | 1 = contenedor o servicio de recolección |
+| gas | s06a_15 | 1 = no cocina con leña ni guano |
+| internet | s06a_19 | 1 = tiene internet |
+| hacinamiento | totper, s06a_16 | personas por cuarto |
+| estudio | aestudio | años de estudio del jefe o jefa |
+
+**Limpieza y valores perdidos.** Los perdidos de `s06a_10` se deben al salto del cuestionario para hogares sin baño, por lo que se codifican como 0 (sin alcantarillado) y no se imputan ni eliminan. El resto se trata con casos completos. Las variables se estandarizan (puntaje z) porque *k*-means usa distancia euclidiana. No se eliminan hogares con alto hacinamiento, ya que son casos reales y relevantes. El ingreso per cápita y la pobreza se reservan para la evaluación.
+
+# Metodología
+
+Se sigue CRISP-DM [@chapman2000]:
+
+1. **Comprensión del problema:** describir las brechas en condiciones de vida.
+2. **Comprensión de los datos:** revisión del diccionario, códigos y valores perdidos.
+3. **Preparación:** selección, recodificación, unión de tablas y estandarización.
+4. **Modelado:** *k*-means [@macqueen1967] con 25 inicios aleatorios y $k$ de 2 a 7.
+5. **Evaluación:** codo, silueta [@rousseeuw1987], estadístico de Hopkins, comparación con el método de Ward mediante el índice de Rand ajustado [@hubert1985] y contraste externo con la pobreza.
+6. **Despliegue:** dashboard en flexdashboard [@flexdashboard] publicado en GitHub Pages.
+
+El análisis se realizó en R [@rcore] siguiendo los contenidos del curso [@chirino2026]. Silueta, Ward y la gráfica de componentes usan una muestra aleatoria de 3000 hogares por costo computacional.
+
+# Resultados y análisis
+
+## Selección del número de grupos
+
+```{r}
+knitr::kable(e, digits = c(0, 0, 3, 3), col.names = c("k", "SSE", "BSS/TSS", "Silueta"))
+```
+
+La silueta es máxima con $k=2$ (`r r(e$silueta[1], 2)`), que separa esencialmente dos situaciones extremas. Se elige $k=3$ (silueta `r r(e$silueta[2], 2)`) porque la SSE todavía cae de forma importante al pasar de 2 a 3 y permite distinguir un grupo intermedio útil para interpretar. Es una decisión de criterio: la separación es moderada, no fuerte. El estadístico de Hopkins es `r r(H, 2)`, aunque se interpreta con cautela porque las variables binarias generan puntos repetidos y lo inflan.
+
+## Perfil de los grupos
+
+```{r}
+p <- perfil
+tab <- data.frame(Indicador = c("Hogares (%)", vars[1:7], "Personas por cuarto",
+  "Años de estudio", "Ingreso per cápita (Bs)", "Pobres (%)", "Rurales (%)"))
+for (i in 1:3) tab[[as.character(p$grupo[i])]] <- r(c(p$hogares_pct[i],
+  100 * unlist(p[i, vars[1:7]]), p$hacinamiento[i], p$estudio[i], p$ypc[i],
+  100 * p$pobre[i], 100 * p$rural[i]))
+knitr::kable(tab, align = "lrrr", caption = "Promedios ponderados. Las variables binarias están en porcentaje.")
+```
+
+- **Precario** (`r r(p$hogares_pct[1])`% de los hogares): casi exclusivamente rural, cocina con leña o guano y prácticamente no tiene alcantarillado ni recolección de basura. El jefe o jefa tiene en promedio `r r(p$estudio[1])` años de estudio.
+- **Intermedio** (`r r(p$hogares_pct[2])`%): ya usa gas, pero mantiene déficits fuertes de agua dentro de la vivienda y alcantarillado. Combina hogares rurales y urbanos.
+- **Consolidado** (`r r(p$hogares_pct[3])`%): principalmente urbano, con amplio acceso a servicios, menor hacinamiento y más educación.
+
+## Validación
+
+```{r fig.height=2.6, fig.width=6}
+pts <- data.frame(pca$x[s, 1:2], Grupo = base$grupo[s])
+ggplot(pts, aes(PC1, PC2, colour = Grupo)) + geom_point(alpha = 0.4, size = 0.6) +
+  theme_minimal()
+```
+
+Los dos primeros componentes principales, usados solo para visualizar, explican `r r(100 * sum(var_pca))`% de la varianza. La partición explica `r r(100 * e$r2[2])`% de la variabilidad total. El índice de Rand ajustado frente a Ward es `r r(ari, 2)`, una coincidencia moderada: la estructura general se repite con otro algoritmo, pero los hogares de frontera cambian de grupo.
+
+**Validez externa.** La pobreza pasa de `r r(100 * p$pobre[1])`% en el grupo Precario a `r r(100 * p$pobre[2])`% en el Intermedio y `r r(100 * p$pobre[3])`% en el Consolidado, aunque el ingreso no participó en el agrupamiento. Aun así, hay hogares pobres en el grupo Consolidado: tener servicios no garantiza ingresos suficientes.
+
+## Conclusiones y limitaciones
+
+Los grupos muestran una brecha asociada sobre todo al área geográfica y al acceso a saneamiento. Para priorizar intervenciones, el grupo Precario requiere combustible limpio, agua y saneamiento; el Intermedio, principalmente redes de agua y alcantarillado.
+
+Limitaciones: *k*-means asume grupos aproximadamente esféricos y se aplicó a variables mayormente binarias (Gower con PAM es una alternativa); el factor de expansión se usó para describir, no para ajustar el modelo; las cifras de pobreza son por **hogar**, por lo que no equivalen a la incidencia oficial por persona; y el análisis es descriptivo, no causal.
+
+## Declaración de uso de IA {-}
+
+Se utilizó Claude (Anthropic), una herramienta de IA generativa, para analisis de sugerencias de enfoque y redactar el código.
+
+# Referencias

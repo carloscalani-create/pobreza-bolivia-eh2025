@@ -1,0 +1,124 @@
+---
+title: "Condiciones de vida de los hogares en Bolivia (EH 2025)"
+output:
+  flexdashboard::flex_dashboard:
+    orientation: rows
+    vertical_layout: fill
+---
+
+```{r setup, include=FALSE}
+library(flexdashboard); library(plotly); library(crosstalk); library(DT)
+source("01_modelo.R", encoding = "UTF-8")
+col <- c(Precario = "#c0392b", Intermedio = "#e69f00", Consolidado = "#2471a3")
+```
+
+Resumen
+=======================================================================
+
+Row {data-height=180}
+-----------------------------------------------------------------------
+
+### Hogares encuestados
+```{r}
+valueBox(format(nrow(base), big.mark = "."), icon = "fa-home")
+```
+
+### Hogares en grupo Precario
+```{r}
+valueBox(paste0(round(perfil$hogares_pct[1], 1), "%"), color = col[[1]])
+```
+
+### Pobreza en grupo Precario
+```{r}
+valueBox(paste0(round(100 * perfil$pobre[1], 1), "%"), color = col[[1]])
+```
+
+Row
+-----------------------------------------------------------------------
+
+### Distribución de hogares por grupo (%)
+```{r}
+plot_ly(perfil, x = ~grupo, y = ~round(hogares_pct, 1), type = "bar",
+        color = ~grupo, colors = col) |>
+  layout(yaxis = list(title = "% de hogares"), xaxis = list(title = ""), showlegend = FALSE)
+```
+
+### Pobreza por ingreso según grupo (%)
+```{r}
+plot_ly(perfil, x = ~grupo, y = ~round(100 * pobre, 1), type = "bar",
+        color = ~grupo, colors = col) |>
+  layout(yaxis = list(title = "% pobres"), xaxis = list(title = ""), showlegend = FALSE)
+```
+
+Perfiles
+=======================================================================
+
+Row
+-----------------------------------------------------------------------
+
+### Acceso a servicios y materiales (% de hogares)
+```{r}
+largo <- do.call(rbind, lapply(vars[1:7], function(x)
+  data.frame(variable = x, grupo = perfil$grupo, pct = round(100 * perfil[[x]], 1))))
+plot_ly(largo, x = ~pct, y = ~variable, color = ~grupo, colors = col,
+        type = "bar", orientation = "h") |>
+  layout(xaxis = list(title = "%"), yaxis = list(title = ""))
+```
+
+### Tabla de perfiles (promedios ponderados)
+```{r}
+t1 <- perfil[, c("grupo","hacinamiento","estudio","ypc","pobre","rural")]
+t1$pobre <- 100 * t1$pobre; t1$rural <- 100 * t1$rural
+t1[-1] <- round(t1[-1], 1)
+datatable(t1, rownames = FALSE, options = list(dom = "t"),
+  colnames = c("Grupo","Personas/cuarto","Años estudio jefe/a","Ingreso pc (Bs)","% pobre","% rural"))
+```
+
+Territorio
+=======================================================================
+
+Inputs {.sidebar}
+-----------------------------------------------------------------------
+
+```{r}
+agg <- aggregate(factor ~ depto + area + grupo, data = base, FUN = sum)
+datos_compartidos <- SharedData$new(agg)
+filter_select("depto", "Departamento", datos_compartidos, ~depto)
+```
+
+Sin selección se muestra todo el país.
+
+Row
+-----------------------------------------------------------------------
+
+### Hogares estimados por grupo y área
+```{r}
+plot_ly(datos_compartidos, x = ~grupo, y = ~factor, color = ~area, type = "bar") |>
+  layout(barmode = "stack", yaxis = list(title = "Hogares"), xaxis = list(title = ""))
+```
+
+Modelo
+=======================================================================
+
+Row
+-----------------------------------------------------------------------
+
+### Método del codo
+```{r}
+plot_ly(eleccion, x = ~k, y = ~wss, type = "scatter", mode = "lines+markers")
+```
+
+### Silueta promedio
+```{r}
+plot_ly(eleccion, x = ~k, y = ~silueta, type = "scatter", mode = "lines+markers")
+```
+
+Row
+-----------------------------------------------------------------------
+
+### Grupos en los dos primeros componentes principales (muestra)
+```{r}
+pts <- data.frame(pca$x[s, 1:2], grupo = base$grupo[s])
+plot_ly(pts, x = ~PC1, y = ~PC2, color = ~grupo, colors = col,
+        type = "scatter", mode = "markers", marker = list(size = 4, opacity = 0.5))
+```
