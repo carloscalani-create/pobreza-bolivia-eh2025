@@ -1,7 +1,7 @@
 # Segmentación de hogares bolivianos (EH 2025)
 Proyecto final de Minería de Datos 1. Método: k-means. Flujo: CRISP-DM.
 
-**Dashboard:** https://USUARIO.github.io/REPOSITORIO/
+**Dashboard:** https://carloscalani-create.github.io/pobreza-bolivia-eh2025/
 
 ## Estructura
 - `data/eh25.RData`: Encuesta de Hogares 2025 (INE)
